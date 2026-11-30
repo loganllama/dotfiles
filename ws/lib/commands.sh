@@ -173,14 +173,18 @@ cmd_status() {
         "") ;;
         *) ws_die "usage: ws status [--json]" ;;
     esac
-    local name dir state lease info change prefix desc wc rows=()
-    for name in $(ws_existing "${WS_ALL[@]}"); do
+    local name dir state lease change prefix desc wc rows=() names=() dirs=()
+    mapfile -t names < <(ws_existing "${WS_ALL[@]}")
+    for name in "${names[@]}"; do dirs+=("$(ws_path_of "$name")"); done
+    # Read every @ up front, in parallel; ws_state and the rows below hit the cache.
+    ws_jj_info_prefetch "${dirs[@]}"
+    for name in "${names[@]}"; do
         dir="$(ws_path_of "$name")"
         ws_state "$name"
         state="$WS_STATE" lease="${WS_LEASE:-null}"
         change="" prefix="" desc="" wc="unreadable"
-        if info="$(ws_jj_info "$dir")"; then
-            IFS="$WS_SEP" read -r change prefix _ _ _ desc wc <<<"$info"
+        if ws_jj_info_load "$dir"; then
+            IFS="$WS_SEP" read -r change prefix _ _ _ desc wc <<<"$WS_INFO"
         fi
         rows+=("$(jq -cn --arg name "$name" --arg path "$dir" --arg state "$state" \
             --argjson lease "$lease" --arg change "$change" --arg prefix "$prefix" \

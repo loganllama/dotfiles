@@ -17,6 +17,8 @@ ws_jj() {
         rc=0
         output="$(cd "$dir" && jj "$@" 2>&1)" || rc=$?
     fi
+    # Whatever ran may have moved @, so a cached read of it is no good now.
+    unset 'WS_INFO_CACHE[$dir]'
     [[ -z "$output" ]] || echo "$output"
     return "$rc"
 }
@@ -45,16 +47,57 @@ ws_jj_info() {
     fi
 }
 
+# ws_jj_info results for this run, keyed by workspace dir; "" means
+# unreadable. Each read snapshots a whole checkout, which is slow, and
+# `ws status` would otherwise read a stale-leased workspace twice (once in
+# ws_is_idle, once for its row). ws_jj drops a dir's entry, since it may
+# move @.
+declare -gA WS_INFO_CACHE=()
+
+# Like ws_jj_info, but sets WS_INFO instead of printing, so it runs in the
+# caller's shell and the cache survives.
+ws_jj_info_load() {
+    local dir="$1"
+    if [[ -z "${WS_INFO_CACHE[$dir]+x}" ]]; then
+        WS_INFO_CACHE[$dir]="$(ws_jj_info "$dir")" || WS_INFO_CACHE[$dir]=""
+    fi
+    WS_INFO="${WS_INFO_CACHE[$dir]}"
+    [[ -n "$WS_INFO" ]]
+}
+
+# Fill the cache for several dirs at once. The reads are independent
+# (each snapshots its own workspace), so wall time is the slowest one
+# rather than the sum.
+ws_jj_info_prefetch() {
+    local tmp dir i=0
+    tmp="$(mktemp -d "${TMPDIR:-/tmp}/ws-info.XXXXXX")"
+    for dir; do
+        (ws_jj_info "$dir" >"$tmp/$i" || rm -f "$tmp/$i") &
+        i=$((i + 1))
+    done
+    wait
+    i=0
+    for dir; do
+        if [[ -f "$tmp/$i" ]]; then
+            WS_INFO_CACHE[$dir]="$(<"$tmp/$i")"
+        else
+            WS_INFO_CACHE[$dir]=""
+        fi
+        i=$((i + 1))
+    done
+    rm -rf "$tmp"
+}
+
 # Idle means nothing can be lost by handing the workspace to someone else.
 # ws1-5: parked, i.e. @ is the (still empty) parking_lot commit.
 # default: @ is an empty commit with no description.
 # Anything we can't read (missing dir, stale working copy) counts as busy.
 ws_is_idle() {
-    local name="$1" dir info empty has_desc bookmarks state
+    local name="$1" dir empty has_desc bookmarks state
     dir="$(ws_path_of "$name")"
     [[ -d "$dir" ]] || return 1
-    info="$(ws_jj_info "$dir")" || return 1
-    IFS="$WS_SEP" read -r _ _ empty has_desc bookmarks _ state <<<"$info"
+    ws_jj_info_load "$dir" || return 1
+    IFS="$WS_SEP" read -r _ _ empty has_desc bookmarks _ state <<<"$WS_INFO"
     [[ "$state" == ok && "$empty" == 1 ]] || return 1
     if [[ "$name" == default ]]; then
         [[ "$has_desc" == 0 ]]
