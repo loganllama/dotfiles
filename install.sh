@@ -227,8 +227,27 @@ init_agent_jj_workspaces() {
         return 0
     fi
 
+    # Match git's fetch refspec to jj's remotes.origin.fetch-bookmarks
+    # (jj/config.toml), so a plain `git fetch` from other tooling doesn't
+    # bring origin's other ~8k branches back for jj to import. Idempotent.
+    git -C "$obsidian_dir" config --replace-all remote.origin.fetch \
+        '+refs/heads/main:refs/remotes/origin/main'
+    git -C "$obsidian_dir" config --add remote.origin.fetch \
+        '+refs/heads/lc/*:refs/remotes/origin/lc/*'
+
     # Colocate jj with the existing git clone if not already done.
     if [ ! -d "$obsidian_dir/.jj" ]; then
+        # Drop the clone's remote-tracking refs outside that pattern first,
+        # so jj never imports them as remote bookmarks. Only done before jj
+        # exists: once jj has imported them, they live in jj's view too, and
+        # the way to drop them is `jj bookmark forget`, not deleting git refs.
+        echo "Pruning remote-tracking refs other than main and lc/* in $obsidian_dir..."
+        git -C "$obsidian_dir" for-each-ref --format='%(refname)' refs/remotes/origin \
+            | grep -vxE 'refs/remotes/origin/(HEAD|main|lc/.*)' \
+            | sed 's/^/delete /' \
+            | git -C "$obsidian_dir" update-ref --stdin \
+            || echo "Note: pruning remote-tracking refs failed; jj will import them all."
+
         echo "Initializing jj (colocated) in $obsidian_dir..."
         (cd "$obsidian_dir" && jj git init --colocate) || {
             echo "jj git init failed; skipping workspace setup."

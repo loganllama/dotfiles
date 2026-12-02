@@ -31,11 +31,20 @@ log = 'present(@) | ancestors(immutable_heads().. & mine(), 2) | present(trunk()
 # might be useful because it seems to show when there is ddivergence (e.g., I have not yet force pushed one of my tracked bookmarks)
 # log = 'present(@) | ancestors((immutable_heads().. & mine()) | tracked_remote_bookmarks(), 2) | present(trunk())'
 
+[remotes.origin]
+# Fetch only main and my own bookmarks (every box's lc/<id>/* plus shared
+# lc/<name>), not origin's ~8k other branches, so a fetch doesn't download
+# and index everyone else's pushes and the merge queue. This replaces the
+# git refspec as the default for a plain `jj git fetch`; fetch anything else
+# ad hoc with `jj git fetch -b <name>`. A narrowed fetch never updates or
+# deletes bookmarks outside the pattern, so forget those rather than leave
+# them stale.
+fetch-bookmarks = 'exact:"main" | glob:"lc/*"'
+
 # Fallbacks only. install.sh writes conf.d/instance.toml, which overrides
 # both to track/push this box's lc/<id>/* bookmarks. The fallback tracks
 # only shared single-segment lc/<name> bookmarks; jj's glob `*` matches
 # `/`, so without the exclusion every box's lc/<id>/* would be tracked.
-[remotes.origin]
 auto-track-bookmarks = 'glob:"lc/*" & ~glob:"lc/*/*"'
 
 [templates]
