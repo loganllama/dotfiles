@@ -49,3 +49,14 @@ auto-track-bookmarks = 'glob:"lc/*" & ~glob:"lc/*/*"'
 
 [templates]
 git_push_bookmark = '"lc/push-" ++ change_id.short()'
+
+# Compact log: hide my own email, show only the date. Scoped to `jj log`, so
+# `jj show` and `jj evolog` keep the full author and timestamp.
+[[--scope]]
+--when.commands = ["log"]
+[--scope.template-aliases]
+'format_short_signature(signature)' = '''
+if(signature.email() != config("user.email").as_string(),
+  coalesce(signature.email(), email_placeholder))
+'''
+'format_timestamp(timestamp)' = 'timestamp.local().format("%Y-%m-%d")'
